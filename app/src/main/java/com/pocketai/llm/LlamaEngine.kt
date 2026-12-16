@@ -50,11 +50,10 @@ class LlamaEngine(private val app: Context, private val device: DeviceProfile) {
             nativeReady = true
         }
         _loadedPath.value = null
-        when (LlamaNative.load(path, device.contextTokens, device.threads)) {
-            0 -> _loadedPath.value = path
-            1 -> error("Could not load this model. The file may be incomplete or its architecture is not supported yet.")
-            else -> error("Not enough memory to open this model. Try a smaller one.")
-        }
+        val rc = LlamaNative.load(path, device.contextTokens, device.threads)
+        if (rc == 1) error("Could not load this model. The file may be incomplete or its architecture is not supported yet.")
+        if (rc != 0) error("Not enough memory to open this model. Try a smaller one.")
+        _loadedPath.value = path
     }
 
     suspend fun unload() = withContext(dispatcher) {
