@@ -41,6 +41,15 @@ class AttachmentReader(private val context: Context) {
             mime.startsWith("image/") -> ReadAttachment(Attachment(name, "image"), describeImage(uri, name).take(maxChars))
             mime == "application/pdf" || name.endsWith(".pdf", true) ->
                 ReadAttachment(Attachment(name, "pdf"), readPdf(uri, name, maxChars))
+            OFFICE.containsKey(name.substringAfterLast('.', "").lowercase()) -> {
+                val ext = name.substringAfterLast('.').lowercase()
+                val body = cr.openInputStream(uri)?.use { officeText(it, ext) }.orEmpty()
+                ReadAttachment(Attachment(name, "doc"), "[Document \"$name\"]\n" + clip(body.ifBlank { "(no text found)" }, maxChars))
+            }
+            mime == "text/html" || name.endsWith(".html", true) || name.endsWith(".htm", true) -> {
+                val body = cr.openInputStream(uri)?.bufferedReader()?.use { htmlToText(it.readText()) }.orEmpty()
+                ReadAttachment(Attachment(name, "doc"), "[Web page \"$name\"]\n" + clip(body, maxChars))
+            }
             else -> {
                 val body = cr.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
                 ReadAttachment(Attachment(name, "file"), "[File \"$name\"]\n" + clip(body, maxChars))
@@ -48,8 +57,27 @@ class AttachmentReader(private val context: Context) {
         }
     }
 
-    private suspend fun describeImage(uri: Uri, name: String): String {
-        val image = InputImage.fromFilePath(context, uri)
+    /** Downloads a web page and keeps only its readable text (Web Article Summarizer). */
+    suspend fun readUrl(url: String, maxChars: Int): ReadAttachment = withContext(Dispatchers.IO) {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) PocketAI")
+        c.connectTimeout = 15_000
+        c.readTimeout = 30_000
+        val html = try {
+            if (c.responseCode !in 200..299) error("The site answered HTTP ${c.responseCode}")
+            c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+        val title = Regex("(?is)<title[^>]*>(.*?)</title>").find(html)?.groupValues?.get(1)?.trim()
+        val host = runCatching { android.net.Uri.parse(url).host }.getOrNull() ?: url
+        ReadAttachment(Attachment(title?.take(60) ?: host, "web"), "[Web article from $url]\n" + clip(htmlToText(html), maxChars))
+    }
+
+    private suspend fun describeImage(uri: Uri, name: String): String =
+        describe(InputImage.fromFilePath(context, uri), name)
+
+    private suspend fun describe(image: InputImage, name: String): String {
         val labels = ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS).process(image).await()
             .filter { it.confidence >= 0.5f }
             .joinToString { "${it.text} (${(it.confidence * 100).toInt()}%)" }
@@ -95,6 +123,42 @@ class AttachmentReader(private val context: Context) {
     private fun clip(s: String, max: Int) =
         if (s.length <= max) s else s.take(max) + "\n…(cut to fit the model's memory)"
 }
+
+/** Office files are zips of XML; paragraph-end tag per format. */
+private val OFFICE = mapOf(
+    "docx" to (Regex("^word/document\\.xml$") to "</w:p>"),
+    "pptx" to (Regex("^ppt/slides/slide\\d+\\.xml$") to "</a:p>"),
+    "odt" to (Regex("^content\\.xml$") to "</text:p>"),
+    "odp" to (Regex("^content\\.xml$") to "</text:p>"),
+)
+
+internal fun officeText(input: java.io.InputStream, ext: String): String {
+    val (entry, paragraphEnd) = OFFICE.getValue(ext)
+    val parts = sortedMapOf<String, String>(compareBy({ it.length }, { it }))
+    java.util.zip.ZipInputStream(input).use { zip ->
+        while (true) {
+            val e = zip.nextEntry ?: break
+            if (entry.matches(e.name)) parts[e.name] = zip.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+    return parts.values.joinToString("\n\n") { xml ->
+        unescapeXml(
+            xml.replace(paragraphEnd, "\n").replace(Regex("<w:tab/>|<text:tab/>"), "\t")
+                .replace(Regex("<[^>]+>"), "")
+        )
+    }.replace(Regex("\n{3,}"), "\n\n").trim()
+}
+
+internal fun htmlToText(html: String): String {
+    val body = html.replace(Regex("(?is)<(script|style|noscript|svg|nav|footer|header)[^>]*>.*?</\\1>"), " ")
+        .replace(Regex("(?i)<(br|/p|/div|/h[1-6]|/li|/tr)[^>]*>"), "\n")
+        .replace(Regex("<[^>]+>"), " ")
+    return unescapeXml(body).replace("&nbsp;", " ").replace(Regex("[ \\t]+"), " ")
+        .replace(Regex(" *\n[ \n]*"), "\n\n").trim()
+}
+
+private fun unescapeXml(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    .replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
 
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
     addOnSuccessListener { cont.resume(it) }

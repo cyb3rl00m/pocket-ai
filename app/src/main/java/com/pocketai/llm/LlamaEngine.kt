@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 
 data class LlmMessage(val role: String, val content: String)
 
+data class Sampling(val temperature: Float = 0.7f, val topK: Int = 64, val topP: Float = 0.95f)
+
 data class GenStats(
     val tokensPerSec: Double,
     val seconds: Double,
@@ -56,14 +58,23 @@ class LlamaEngine(private val app: Context, private val device: DeviceProfile) {
         _loadedPath.value = path
     }
 
+    /** Empties the KV cache (Settings › Storage › Flush Context Cache). */
+    suspend fun flush() = withContext(dispatcher) {
+        if (nativeReady) LlamaNative.flush()
+    }
+
+    /** Context window of the loaded model in tokens, 0 when none is loaded. */
+    suspend fun contextSize(): Int = withContext(dispatcher) { if (nativeReady) LlamaNative.contextSize() else 0 }
+
     suspend fun unload() = withContext(dispatcher) {
         if (nativeReady) LlamaNative.unload()
         _loadedPath.value = null
     }
 
     /** Streams the reply to [messages]. Oldest turns are dropped if the chat outgrows the context window. */
-    fun generate(messages: List<LlmMessage>, maxTokens: Int = 1024): Flow<GenEvent> = flow {
+    fun generate(messages: List<LlmMessage>, maxTokens: Int = 1024, sampling: Sampling = Sampling()): Flow<GenEvent> = flow {
         stopRequested = false
+        LlamaNative.setSampling(sampling.temperature, sampling.topK, sampling.topP)
         val start = System.nanoTime()
         var msgs = messages
         var rc: Int

@@ -5,34 +5,40 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Teal = Color(0xFF4FD1C5)
-val Violet = Color(0xFF9F7AEA)
-val Good = Color(0xFF48BB78)
-val Warn = Color(0xFFECC94B)
-val Bad = Color(0xFFF56565)
-val Muted = Color(0xFF8B949E)
+// OLED palette: true black, near-black cards, one blue accent.
+val Accent = Color(0xFF1E7BF2)
+val AccentSoft = Color(0xFF5EA2FF)
+val Card = Color(0xFF151515)
+val CardHigh = Color(0xFF1F1F1F)
+val Good = Color(0xFF34C759)
+val Warn = Color(0xFFF4D03F)
+val WarnBg = Color(0xFF2E2A12)
+val Bad = Color(0xFFFF5A52)
+val Muted = Color(0xFF9AA0A6)
+val Violet = Color(0xFF8E7CFF)
 
 private val colors = darkColorScheme(
-    primary = Teal,
-    onPrimary = Color(0xFF00201D),
-    primaryContainer = Color(0xFF12403C),
-    onPrimaryContainer = Color(0xFFB2F5EA),
-    secondary = Violet,
-    onSecondary = Color(0xFF1A0B3B),
-    secondaryContainer = Color(0xFF2E2350),
-    onSecondaryContainer = Color(0xFFE9D8FD),
-    background = Color(0xFF0D1117),
-    onBackground = Color(0xFFE6EDF3),
-    surface = Color(0xFF0D1117),
-    onSurface = Color(0xFFE6EDF3),
-    surfaceVariant = Color(0xFF1C232C),
-    onSurfaceVariant = Color(0xFFADBAC7),
-    surfaceContainer = Color(0xFF161B22),
-    surfaceContainerHigh = Color(0xFF1C232C),
-    surfaceContainerHighest = Color(0xFF242C36),
-    surfaceContainerLow = Color(0xFF12171E),
-    outline = Color(0xFF30363D),
-    outlineVariant = Color(0xFF21262D),
+    primary = Accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0E2A52),
+    onPrimaryContainer = Color(0xFFD6E6FF),
+    secondary = AccentSoft,
+    onSecondary = Color.Black,
+    secondaryContainer = CardHigh,
+    onSecondaryContainer = Color.White,
+    background = Color.Black,
+    onBackground = Color.White,
+    surface = Color.Black,
+    onSurface = Color.White,
+    surfaceVariant = CardHigh,
+    onSurfaceVariant = Muted,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0D0D0D),
+    surfaceContainer = Card,
+    surfaceContainerHigh = CardHigh,
+    surfaceContainerHighest = Color(0xFF2A2A2A),
+    outline = Color(0xFF333333),
+    outlineVariant = Color(0xFF222222),
     error = Bad,
 )
 

@@ -29,6 +29,18 @@ static std::vector<llama_token> g_cache;  // tokens currently held in the KV cac
 static std::string g_pending;              // bytes of an incomplete UTF-8 sequence
 static int g_n_gen = 0;
 static int g_n_predict = 0;
+static float g_temp = 0.7f, g_top_p = 0.95f;
+static int g_top_k = 64;
+
+static void make_sampler() {
+    if (g_smpl) common_sampler_free(g_smpl);
+    common_params_sampling sp;
+    sp.temp = g_temp;
+    sp.top_k = g_top_k;
+    sp.top_p = g_top_p;
+    sp.penalty_repeat = 1.1f;
+    g_smpl = common_sampler_init(g_model, sp);
+}
 
 static void log_cb(ggml_log_level level, const char *text, void *) {
     __android_log_print(level == GGML_LOG_LEVEL_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_INFO, TAG, "%s", text);
@@ -127,11 +139,7 @@ Java_com_pocketai_llm_LlamaNative_load(JNIEnv *env, jobject, jstring path, jint 
 
     g_batch = common_batch(g_ctx);
     g_tmpls = common_chat_templates_init(g_model, "");
-    common_params_sampling sp;
-    sp.temp = 0.7f;
-    sp.top_p = 0.9f;
-    sp.penalty_repeat = 1.1f;
-    g_smpl = common_sampler_init(g_model, sp);
+    make_sampler();
     return 0;
 }
 
@@ -229,6 +237,21 @@ Java_com_pocketai_llm_LlamaNative_nextToken(JNIEnv *env, jobject) {
     env->SetByteArrayRegion(out, 0, (jsize) ok, (const jbyte *) g_pending.data());
     g_pending.erase(0, ok);
     return out;
+}
+
+JNIEXPORT void JNICALL
+Java_com_pocketai_llm_LlamaNative_setSampling(JNIEnv *, jobject, jfloat temp, jint topK, jfloat topP) {
+    g_temp = temp;
+    g_top_k = topK;
+    g_top_p = topP;
+    if (g_model) make_sampler();
+}
+
+// Drops everything in the KV cache; the next message re-reads the whole chat.
+JNIEXPORT void JNICALL
+Java_com_pocketai_llm_LlamaNative_flush(JNIEnv *, jobject) {
+    if (g_ctx) llama_memory_clear(llama_get_memory(g_ctx), true);
+    g_cache.clear();
 }
 
 JNIEXPORT void JNICALL

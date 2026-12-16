@@ -14,5 +14,7 @@ object LlamaNative {
     external fun modelInfo(): String
     external fun startCompletion(roles: Array<String>, contents: Array<String>, nPredict: Int): Int
     external fun nextToken(): ByteArray?
+    external fun setSampling(temp: Float, topK: Int, topP: Float)
+    external fun flush()
     external fun unload()
 }

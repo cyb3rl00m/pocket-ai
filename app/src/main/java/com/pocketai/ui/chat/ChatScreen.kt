@@ -81,7 +81,17 @@ import androidx.core.content.ContextCompat
 import com.pocketai.data.Attachment
 import com.pocketai.data.ChatMessage
 import com.pocketai.llm.GenStats
+import com.pocketai.studio.ToolInput
+import com.pocketai.studio.Tools
+import com.pocketai.ui.common.DarkCard
+import com.pocketai.ui.common.IconTile
+import com.pocketai.ui.theme.Accent
+import com.pocketai.ui.theme.Card
 import com.pocketai.ui.theme.Muted
+import androidx.core.content.FileProvider
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material3.TopAppBarDefaults
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,6 +118,24 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
         else { afterMicGrant = action; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::addAttachment) }
+    val cameraUri = remember {
+        val f = java.io.File(context.cacheDir, "camera/photo.jpg").apply { parentFile?.mkdirs() }
+        FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) vm.addAttachment(cameraUri) }
+    var attachMenu by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<String?>(null) }
+    val artifactMode by vm.artifactMode.collectAsState()
+    val tool = Tools.byId(conv.toolId)
+
+    // Studio tools open their first input straight away (file picker, camera).
+    LaunchedEffect(conv.id) {
+        if (conv.messages.isEmpty()) when (tool?.input) {
+            ToolInput.FILE -> picker.launch(ATTACH_TYPES)
+            ToolInput.CAMERA -> camera.launch(cameraUri)
+            else -> {}
+        }
+    }
 
     val list = rememberLazyListState()
     val count = conv.messages.size + if (ui.generating) 1 else 0
@@ -117,6 +145,7 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().imePadding()) {
             TopAppBar(
                 windowInsets = WindowInsets(0),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black),
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 title = {
                     Column {
@@ -155,15 +184,26 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (conv.messages.isEmpty() && !ui.generating) item {
-                    Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (ui.modelLoading) CircularProgressIndicator()
+                    Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (tool != null) {
+                            DarkCard {
+                                Column(Modifier.padding(18.dp)) {
+                                    IconTile(tool.icon)
+                                    Text(tool.title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(top = 10.dp))
+                                    Text(tool.greeting, color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                                }
+                            }
+                        }
+                        if (ui.modelLoading) CircularProgressIndicator(Modifier.padding(top = 24.dp))
                         Text(
-                            if (ui.modelLoading) "Loading model into memory…" else "Ask anything. It all stays on your phone.",
+                            if (ui.modelLoading) "Loading model into memory…" else "Everything stays on your phone.",
                             color = Muted, modifier = Modifier.padding(top = 12.dp),
                         )
                     }
                 }
-                items(conv.messages, key = { it.id }) { m -> MessageBubble(m) }
+                items(conv.messages, key = { it.id }) { m ->
+                    MessageBubble(m, onPreview = { html: String -> preview = html }.takeIf { artifactMode })
+                }
                 if (ui.generating) item(key = "streaming") {
                     MessageBubble(ChatMessage(id = "streaming", role = "assistant", text = ui.streaming), streaming = true)
                 }
@@ -184,12 +224,26 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { picker.launch(arrayOf("image/*", "application/pdf", "text/*")) }) {
-                    Icon(Icons.Outlined.Add, "Attach image or file")
+                Box {
+                    IconButton(onClick = { attachMenu = true }) { Icon(Icons.Outlined.Add, "Attach") }
+                    DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Document, PDF or image") },
+                            leadingIcon = { Icon(Icons.Outlined.Description, null) },
+                            onClick = { attachMenu = false; picker.launch(ATTACH_TYPES) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Take a photo") },
+                            leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
+                            onClick = { attachMenu = false; camera.launch(cameraUri) },
+                        )
+                    }
                 }
                 TextField(
                     value = input, onValueChange = { vm.input.value = it },
-                    placeholder = { Text(if (dictating) "Listening…" else "Message") },
+                    placeholder = {
+                        Text(if (dictating) "Listening…" else if (tool?.input == ToolInput.URL) "Paste a link…" else "Message")
+                    },
                     maxLines = 5,
                     shape = RoundedCornerShape(24.dp),
                     colors = TextFieldDefaults.colors(
@@ -216,6 +270,8 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
         if (voice != VoiceState.OFF) VoiceOverlay(vm)
     }
 
+    preview?.let { ArtifactViewer(it, onClose = { preview = null }) }
+
     ui.error?.let {
         AlertDialog(
             onDismissRequest = vm::dismissError,
@@ -226,7 +282,7 @@ fun ChatScreen(vm: ChatViewModel, modifier: Modifier, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(m: ChatMessage, streaming: Boolean = false) {
+private fun MessageBubble(m: ChatMessage, streaming: Boolean = false, onPreview: ((String) -> Unit)? = null) {
     val mine = m.role == "user"
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         if (m.attachments.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
@@ -235,10 +291,15 @@ private fun MessageBubble(m: ChatMessage, streaming: Boolean = false) {
         if (mine) {
             if (m.text.isNotBlank()) Box(
                 Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 20.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp),
-            ) { SelectionContainer { Text(m.text, color = MaterialTheme.colorScheme.onPrimaryContainer) } }
+                    .background(Accent).padding(horizontal = 14.dp, vertical = 10.dp),
+            ) { SelectionContainer { Text(m.text, color = Color.White) } }
         } else {
             AssistantText(m.text, streaming, m.error)
+            if (!streaming && onPreview != null) artifactHtml(m.text)?.let { html ->
+                TextButton(onClick = { onPreview(html) }) {
+                    Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Preview")
+                }
+            }
             when {
                 streaming -> Text("generating…", fontSize = 11.sp, color = Muted, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
                 m.stats != null -> Text(statsLine(m.stats), fontSize = 11.sp, color = Muted, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
@@ -254,7 +315,7 @@ private fun AssistantText(raw: String, streaming: Boolean, error: Boolean) {
     var showThoughts by remember { mutableStateOf(false) }
     Column(
         Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(20.dp, 20.dp, 20.dp, 4.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp, vertical = 10.dp),
+            .background(Card).padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         if (thinking.isNotBlank()) {
             Text(
@@ -292,6 +353,14 @@ private fun AttachmentChip(a: Attachment, onRemove: (() -> Unit)? = null) {
         }
     }
 }
+
+/** Types the + button accepts: images, PDF, Word/PowerPoint/OpenDocument, web pages, plain text. */
+val ATTACH_TYPES = arrayOf(
+    "image/*", "application/pdf", "text/*", "application/json",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.presentation",
+)
 
 fun statsLine(s: GenStats): String =
     String.format(Locale.US, "%.1f tok/s · %.1f s · %d%% of context used", s.tokensPerSec, s.seconds, s.contextPercent)

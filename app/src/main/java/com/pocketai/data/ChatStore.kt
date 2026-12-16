@@ -28,6 +28,8 @@ data class Conversation(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "New chat",
     val modelKey: String,
+    /** Studio tool this chat was started from, or null for a plain chat. */
+    val toolId: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList(),
 )
@@ -60,12 +62,23 @@ class ChatStore(context: Context) {
         _all.value = emptyList()
     }
 
+    /** All chats as one JSON array (Settings › Storage › Export All Chats). */
+    fun exportAll(): String = JSONArray().apply { _all.value.forEach { put(toJson(it)) } }.toString(2)
+
+    /** Adds chats from an export; existing chats with the same id are replaced. Returns how many were read. */
+    fun importAll(json: String): Int {
+        val arr = JSONArray(json)
+        val list = (0 until arr.length()).map { fromJson(arr.getJSONObject(it)) }
+        list.forEach { save(it) }
+        return list.size
+    }
+
     private fun load(): List<Conversation> =
         (dir.listFiles() ?: emptyArray()).mapNotNull { f -> runCatching { fromJson(JSONObject(f.readText())) }.getOrNull() }
             .sortedByDescending { it.updatedAt }
 
     private fun toJson(c: Conversation) = JSONObject()
-        .put("id", c.id).put("title", c.title).put("model", c.modelKey).put("updated", c.updatedAt)
+        .put("id", c.id).put("title", c.title).put("model", c.modelKey).put("tool", c.toolId ?: "").put("updated", c.updatedAt)
         .put("messages", JSONArray().apply {
             c.messages.forEach { m ->
                 put(JSONObject().put("id", m.id).put("role", m.role).put("text", m.text)
@@ -88,6 +101,7 @@ class ChatStore(context: Context) {
             id = o.getString("id"),
             title = o.optString("title", "Chat"),
             modelKey = o.optString("model"),
+            toolId = o.optString("tool").ifBlank { null },
             updatedAt = o.optLong("updated"),
             messages = (0 until msgs.length()).map { msgs.getJSONObject(it) }.map { m ->
                 val atts = m.optJSONArray("attachments") ?: JSONArray()

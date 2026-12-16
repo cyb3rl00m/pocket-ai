@@ -102,6 +102,10 @@ class Speaker(context: Context) {
         tts.speak(clean, TextToSpeech.QUEUE_ADD, null, "u${System.nanoTime()}")
     }
 
+    fun setRate(rate: Float) {
+        tts.setSpeechRate(rate)
+    }
+
     fun stop() {
         pending.set(0)
         tts.stop()

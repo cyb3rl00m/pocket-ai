@@ -15,12 +15,18 @@ data class HfModel(
     val likes: Long = 0,
     val paramsB: Double? = HuggingFace.parseParamsB(id),
     val blurb: String? = null,
+    val tags: List<String> = emptyList(),
+    val pipeline: String? = null,
+    val createdAt: String? = null,
 ) {
     val name: String get() = id.substringAfter('/').removeSuffix("-GGUF").removeSuffix("-gguf")
     val author: String get() = id.substringBefore('/')
 
     /** Size of a typical 4-bit file, good enough to rate a model before its file list is fetched. */
     val estimatedBytes: Long? get() = paramsB?.let { (it * 0.62e9).toLong() }
+
+    /** Weights plus KV cache and runtime buffers. */
+    val estimatedRamBytes: Long? get() = estimatedBytes?.let { (it * 1.25 + 400e6).toLong() }
 }
 
 data class GgufFile(val path: String, val size: Long) {
@@ -35,7 +41,10 @@ data class GgufFile(val path: String, val size: Long) {
 
 /** Public Hugging Face Hub API. No account needed for non-gated GGUF repos. */
 object HuggingFace {
-    const val BASE = "https://huggingface.co"
+    /** "huggingface.co" or a mirror such as "hf-mirror.com" (Settings › Download source). */
+    @Volatile
+    var host = "huggingface.co"
+    val BASE: String get() = "https://$host"
 
     /** Phone-friendly picks; shown in "For you" when the scanner says they fit. */
     val curated = listOf(
@@ -55,19 +64,27 @@ object HuggingFace {
         HfModel("unsloth/Qwen3-8B-GGUF", paramsB = 8.2, blurb = "Qwen 3 8B. Needs 12 GB+ RAM."),
     )
 
-    enum class Sort(val api: String) { TRENDING("trendingScore"), POPULAR("downloads") }
+    enum class Sort(val api: String) { TRENDING("trendingScore"), POPULAR("downloads"), NEWEST("createdAt") }
 
     /** GGUF chat models, newest data from the Hub, filtered to what can run on [device]. */
-    suspend fun list(sort: Sort, search: String?, device: DeviceProfile): List<HfModel> {
+    suspend fun list(sort: Sort, search: String?, device: DeviceProfile, includeTooHeavy: Boolean = false): List<HfModel> {
         val q = buildString {
             append("$BASE/api/models?filter=gguf&sort=${sort.api}&direction=-1&limit=200")
             if (!search.isNullOrBlank()) append("&search=").append(URLEncoder.encode(search.trim(), "UTF-8"))
         }
         val arr = JSONArray(get(q))
         return (0 until arr.length()).map { arr.getJSONObject(it) }
-            .map { HfModel(it.getString("id"), it.optLong("downloads"), it.optLong("likes")) }
+            .map { o ->
+                val tags = o.optJSONArray("tags")?.let { t -> (0 until t.length()).map { t.getString(it) } }.orEmpty()
+                HfModel(
+                    o.getString("id"), o.optLong("downloads"), o.optLong("likes"),
+                    tags = tags.filter { t -> ':' !in t && t !in NOISE_TAGS }.take(5),
+                    pipeline = o.optString("pipeline_tag").ifBlank { null },
+                    createdAt = o.optString("createdAt").take(10).ifBlank { null },
+                )
+            }
             .filter { isChatModel(it.id) }
-            .filter { m -> m.paramsB != null && m.paramsB <= device.maxParamsB }
+            .filter { m -> m.paramsB != null && (includeTooHeavy || m.paramsB <= device.maxParamsB) }
     }
 
     suspend fun files(repo: String): List<GgufFile> {
@@ -99,6 +116,7 @@ object HuggingFace {
             ?: files.minByOrNull { it.size }
     }
 
+    private val NOISE_TAGS = setOf("gguf", "endpoints_compatible", "conversational", "transformers", "safetensors", "imatrix")
     private val SPLIT = Regex("-\\d{5}-of-\\d{5}\\.gguf$", RegexOption.IGNORE_CASE)
     private val PARAMS = Regex("(?i)(?<![a-z0-9.])(?:(\\d+)x)?(\\d+(?:\\.\\d+)?)([bm])(?![a-z])")
     private val NOT_CHAT = Regex(

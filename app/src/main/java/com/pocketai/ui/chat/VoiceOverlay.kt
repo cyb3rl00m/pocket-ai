@@ -44,7 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pocketai.ui.theme.Bad
 import com.pocketai.ui.theme.Muted
-import com.pocketai.ui.theme.Teal
+import com.pocketai.ui.theme.Accent
+import com.pocketai.ui.theme.AccentSoft
 import com.pocketai.ui.theme.Violet
 
 /** Hands-free conversation: listen → think → speak → listen again. */
@@ -66,9 +67,9 @@ fun VoiceOverlay(vm: ChatViewModel) {
         else -> pulse
     }
     val colors = when (state) {
-        VoiceState.LISTENING -> listOf(Teal, Color(0xFF2B6CB0))
-        VoiceState.THINKING -> listOf(Muted, Color(0xFF2D3748))
-        else -> listOf(Violet, Teal)
+        VoiceState.LISTENING -> listOf(AccentSoft, Accent)
+        VoiceState.THINKING -> listOf(Muted, Color(0xFF222222))
+        else -> listOf(Violet, Accent)
     }
 
     Box(

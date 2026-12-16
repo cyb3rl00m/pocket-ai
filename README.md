@@ -2,13 +2,13 @@
 
 Chat with AI models that run **fully offline on your Android phone**.
 
-- **Marketplace** – browse quantized GGUF models from Hugging Face: *For you* (picked by the built-in compatibility scanner), *Trending*, *Popular*, plus search. Every model and file is rated for your phone: *Runs great*, *Runs OK* or *Too heavy*.
-- **Compatibility scanner** – runs silently at start-up; reads RAM, CPU cores, clock speed and CPU features (dotprod, i8mm) and works out the largest model your phone can hold.
-- **Chat** – pick an installed model, chat, switch models, full chat history with a *Clear all* button.
-- **Voice mode** – hands-free conversation: you talk, the AI waits, answers out loud, then listens again. Tap the circle to interrupt.
-- **Dictation** – the mic button in the text bar turns your speech into text.
-- **Attachments** – the **+** button sends images, PDFs and text files. Images are analysed on the phone (object labels + text recognition with ML Kit); PDFs are read with PdfBox (scanned PDFs fall back to OCR).
-- **Stats under every answer** – tokens per second, total time, and how much of the context window is used.
+Four tabs in a floating bar, with a big **+** button for a new chat:
+
+- **HUB** – quantized GGUF models from Hugging Face: *Recommended* (picked by the compatibility scanner), *Newest*, *Popular*, *Trending*, *Bookmarked*, plus search and filters. Each card shows size, estimated RAM, tags, a bookmark button and a one-tap download of the best file for your phone, with a warning when a model may run slowly. The chip at the top shows how much model your phone can hold.
+- **CHATS** – chat history with a clear-all button. Pick or switch the model in each chat.
+- **STUDIO** – ready-made tools: Document Assistant (PDF, Word .docx, PowerPoint .pptx, OpenDocument, text), Web Article Summarizer, Local Translator, Artifacts Playground (runs HTML/SVG), Step-by-Step Math & Science, Camera Math Solver, Diagram & Flow Studio (Mermaid, rendered offline), Quiz Studio, Food & Nutrition Scanner.
+- **SETTINGS** – General, AI Skills (artifact mode, voice recognition status, auto read-aloud, speech rate, test voice), AI Engine (temperature, top-k, top-p, max tokens), Storage (RAM, free space, flush context cache, models, export/restore chats), About.
+- **In every chat** – voice conversation mode, mic dictation, **+** for documents, PDFs, images and camera photos, and under each answer: tokens per second, time, and how much of the context window is used.
 
 ## Install
 
@@ -24,7 +24,9 @@ Download the latest `PocketAI-*.apk` from [Releases](../../releases) and open it
 | Downloads | Android `DownloadManager` (continues in the background) into the app's own storage |
 | Chats | JSON files in app-private storage (`data/ChatStore.kt`) |
 | Voice | Android `SpeechRecognizer` + `TextToSpeech` (`voice/Voice.kt`) |
-| UI | Jetpack Compose, Material 3 |
+| Documents | PdfBox for PDF (OCR fallback for scans); .docx/.pptx/.odt read straight from their XML |
+| Diagrams | Mermaid bundled in `app/src/main/assets`, rendered in a WebView |
+| UI | Jetpack Compose, Material 3, OLED black theme |
 
 ## Build
 

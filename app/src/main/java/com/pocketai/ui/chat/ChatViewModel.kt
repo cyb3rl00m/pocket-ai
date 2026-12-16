@@ -11,6 +11,10 @@ import com.pocketai.data.Conversation
 import com.pocketai.llm.GenEvent
 import com.pocketai.llm.GenStats
 import com.pocketai.llm.LlmMessage
+import com.pocketai.llm.Sampling
+import com.pocketai.studio.StudioTool
+import com.pocketai.studio.ToolInput
+import com.pocketai.studio.Tools
 import com.pocketai.voice.SpeechInput
 import com.pocketai.voice.Speaker
 import kotlinx.coroutines.delay
@@ -38,8 +42,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val pocket = app as PocketApp
     private val engine = pocket.engine
     private val store = pocket.chats
+    private val settings = pocket.settings
 
     val installed = pocket.models.models
+    val artifactMode = pocket.settings.artifactMode.state
     val conversations = store.conversations
 
     val ui = MutableStateFlow(ChatUi())
@@ -58,6 +64,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var voiceOn = false
     private var voiceFailures = 0
 
+    /** Studio tool of the open chat, if any. */
+    val tool: StudioTool? get() = Tools.byId(ui.value.conversation?.toolId)
+
     init {
         speaker.setOnIdle { if (voiceOn && !ui.value.generating) listenVoice() }
     }
@@ -67,9 +76,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- conversations ----
 
-    fun newChat(modelKey: String) {
+    fun newChat(modelKey: String, toolId: String? = null) {
         reset()
-        ui.value = ChatUi(conversation = Conversation(modelKey = modelKey))
+        val t = Tools.byId(toolId)
+        ui.value = ChatUi(conversation = Conversation(modelKey = modelKey, toolId = toolId, title = t?.title ?: "New chat"))
         ensureModel(modelKey)
     }
 
@@ -143,6 +153,19 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val text = input.value.trim()
         if (text.isEmpty() && pending.value.isEmpty()) return
         input.value = ""
+        val url = Regex("https?://\\S+").find(text)?.value
+        if (tool?.input == ToolInput.URL && url != null && pending.value.none { it.attachment.kind == "web" }) {
+            // Web Article Summarizer: download the page first, then send it with the message.
+            readingAttachment.value = true
+            viewModelScope.launch {
+                runCatching { pocket.attachments.readUrl(url, maxChars = pocket.device.contextTokens * 2) }
+                    .onSuccess { pending.value = pending.value + it }
+                    .onFailure { e -> ui.update { it.copy(error = "Could not open the page: ${e.message}") } }
+                readingAttachment.value = false
+                sendText(text, voiceMode = false)
+            }
+            return
+        }
         sendText(text, voiceMode = false)
     }
 
@@ -167,7 +190,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun generate(conv: Conversation, voiceMode: Boolean) {
-        val prompt = listOf(LlmMessage("system", SYSTEM_PROMPT)) +
+        val system = Tools.byId(conv.toolId)?.systemPrompt ?: SYSTEM_PROMPT
+        val prompt = listOf(LlmMessage("system", system)) +
             conv.messages.filter { !it.error }.map { LlmMessage(it.role, it.promptText) }
         if (voiceMode) {
             voice.value = VoiceState.THINKING
@@ -178,7 +202,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             var spoken = 0
             var stats: GenStats? = null
             val result = runCatching {
-                engine.generate(prompt).collect { ev ->
+                val sampling = Sampling(settings.temperature.value, settings.topK.value, settings.topP.value)
+                engine.generate(prompt, settings.maxTokens.value, sampling).collect { ev ->
                     when (ev) {
                         is GenEvent.Text -> {
                             out.append(ev.chunk)
@@ -212,6 +237,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (ui.value.conversation?.id == conv.id) ui.update { it.copy(conversation = done, generating = false, streaming = "") }
             else ui.update { it.copy(generating = false) }
 
+            if (!voiceMode && failed == null && settings.autoReadAloud.value) {
+                speaker.setRate(settings.speechRate.value)
+                speaker.speak(visibleAnswer(out.toString()))
+            }
             if (voiceMode && voiceOn) {
                 val visible = visibleAnswer(out.toString())
                 if (spoken < visible.length) {
@@ -254,6 +283,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         voiceOn = true
         voiceFailures = 0
+        speaker.setRate(settings.speechRate.value)
         listenVoice()
     }
 
