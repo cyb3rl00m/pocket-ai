@@ -1,8 +1,10 @@
 package com.pocketai.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 // OLED palette: true black, near-black cards, one blue accent.
@@ -42,5 +44,8 @@ private val colors = darkColorScheme(
     error = Bad,
 )
 
+/** Screens draw on a plain Box (no Surface), so set the default text/icon colour to white here. */
 @Composable
-fun PocketTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors, content = content)
+fun PocketTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = colors) {
+    CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+}
